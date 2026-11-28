@@ -1,0 +1,257 @@
+name: Release
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: release
+
+permissions: {}
+
+env:
+  UPSTREAM: https://codeberg.org/tsukinoko-kun/jump.git
+  IMAGE: ghcr.io/tsukinoko-kun/jump-vcs
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.upstream.outputs.commit }}
+      timestamp: ${{ steps.upstream.outputs.timestamp }}
+      released: ${{ steps.released.outputs.commit }}
+    steps:
+      - id: upstream
+        name: Fetch upstream main
+        run: |
+          git init -q --object-format=sha256 src
+          git -C src fetch --depth 1 "$UPSTREAM" main
+          git -C src archive --format=tar.gz --output "$PWD/source.tar.gz" FETCH_HEAD
+          echo "commit=$(git -C src rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+          echo "timestamp=$(TZ=UTC git -C src log -1 --format=%cd --date=format-local:%Y%m%d%H%M%S FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+      - id: released
+        name: Find latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "commit=$(gh release list --repo "$GITHUB_REPOSITORY" --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')" >> "$GITHUB_OUTPUT"
+      - if: steps.upstream.outputs.commit != steps.released.outputs.commit
+        uses: actions/upload-artifact@v7
+        with:
+          name: source
+          path: source.tar.gz
+          retention-days: 1
+
+  docker:
+    needs: check
+    if: needs.check.outputs.commit != needs.check.outputs.released
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: source
+      - run: mkdir src && tar -xzf source.tar.gz -C src
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/setup-buildx-action@v4
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: src
+          platforms: linux/${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.check.outputs.commit }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - name: Extract jp from the image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir dist digest
+          container=$(docker create "$IMAGE@$DIGEST")
+          docker cp "$container:/usr/local/bin/jp" jp
+          tar -czf dist/jp-linux-${{ matrix.arch }}.tar.gz jp
+          echo "$DIGEST" > digest/digest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digest
+
+  image:
+    needs: docker
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digest-*
+          path: digests
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/setup-buildx-action@v4
+      - run: docker buildx imagetools create --tag "$IMAGE:latest" $(sed "s|^|$IMAGE@|" digests/*/digest)
+
+  native:
+    needs: check
+    if: needs.check.outputs.commit != needs.check.outputs.released
+    strategy:
+      matrix:
+        include:
+          - runner: macos-latest
+            platform: macos-arm64
+            installer-pattern: '\.dmg$'
+            installer-asset: Jump-macos-arm64.dmg
+          - runner: windows-latest
+            platform: windows-amd64
+            installer-pattern: '-setup\.exe$'
+            installer-asset: Jump-windows-amd64-setup.exe
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: source
+      - run: mkdir src && tar -xzf source.tar.gz -C src
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: rustup toolchain install
+        working-directory: src
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+      - name: Build CLI
+        run: cargo build --release --locked --package jump --bin jp
+        working-directory: src
+      - name: Build GUI installer
+        run: cargo --locked bundle > ../bundle-outputs
+        working-directory: src
+      - name: Collect release assets
+        env:
+          INSTALLER_PATTERN: ${{ matrix.installer-pattern }}
+          INSTALLER_ASSET: ${{ matrix.installer-asset }}
+        run: |
+          mkdir dist
+          case "$RUNNER_OS" in
+            macOS) tar -czf dist/jp-macos-arm64.tar.gz -C src/target/release jp ;;
+            Windows) cp src/target/release/jp.exe dist/jp-windows-amd64.exe ;;
+          esac
+          count=$(grep -cE "$INSTALLER_PATTERN" bundle-outputs || true)
+          if [ "$count" != 1 ]; then
+            echo "::error::Expected exactly one installer matching $INSTALLER_PATTERN, cargo bundle printed:"
+            cat bundle-outputs
+            exit 1
+          fi
+          cp "$(grep -E "$INSTALLER_PATTERN" bundle-outputs)" "dist/$INSTALLER_ASSET"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.platform }}
+          path: dist
+
+  release:
+    needs: [check, image, native]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      COMMIT: ${{ needs.check.outputs.commit }}
+      VERSION: ${{ needs.check.outputs.timestamp }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+      - name: Update Homebrew tap
+        run: |
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$COMMIT"
+          sha() { sha256sum "dist/$1" | cut -d' ' -f1; }
+          mkdir -p Formula Casks
+          cat > Formula/jump-vcs.rb <<EOF
+          class JumpVcs < Formula
+            desc "Centralized version control system"
+            homepage "https://codeberg.org/tsukinoko-kun/jump"
+            version "$VERSION"
+
+            on_macos do
+              depends_on arch: :arm64
+              url "$base/jp-macos-arm64.tar.gz"
+              sha256 "$(sha jp-macos-arm64.tar.gz)"
+            end
+
+            on_linux do
+              on_arm do
+                url "$base/jp-linux-arm64.tar.gz"
+                sha256 "$(sha jp-linux-arm64.tar.gz)"
+              end
+              on_intel do
+                url "$base/jp-linux-amd64.tar.gz"
+                sha256 "$(sha jp-linux-amd64.tar.gz)"
+              end
+            end
+
+            def install
+              bin.install "jp"
+            end
+          end
+          EOF
+          cat > Casks/jump-vcs-gui.rb <<EOF
+          cask "jump-vcs-gui" do
+            version "$VERSION"
+            sha256 "$(sha Jump-macos-arm64.dmg)"
+
+            url "$base/Jump-macos-arm64.dmg"
+            name "Jump"
+            desc "Desktop client for the Jump version control system"
+            homepage "https://codeberg.org/tsukinoko-kun/jump"
+
+            depends_on arch: :arm64
+
+            app "Jump.app"
+
+            postflight do
+              system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{appdir}/Jump.app"]
+            end
+          end
+          EOF
+          git add Formula Casks
+          if ! git diff --cached --quiet; then
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "Update Homebrew tap to $COMMIT"
+            git push
+          fi
+      - name: Publish release
+        run: |
+          gh release create "$COMMIT" dist/* \
+            --target "$(git rev-parse HEAD)" \
+            --latest \
+            --notes "Built from https://codeberg.org/tsukinoko-kun/jump/commit/$COMMIT"
