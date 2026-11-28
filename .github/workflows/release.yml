@@ -22,7 +22,7 @@ jobs:
     outputs:
       commit: ${{ steps.upstream.outputs.commit }}
       timestamp: ${{ steps.upstream.outputs.timestamp }}
-      released: ${{ steps.released.outputs.commit }}
+      released: ${{ steps.released.outputs.version }}
     steps:
       - id: upstream
         name: Fetch upstream main
@@ -36,8 +36,8 @@ jobs:
         name: Find latest release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: echo "commit=$(gh release list --repo "$GITHUB_REPOSITORY" --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')" >> "$GITHUB_OUTPUT"
-      - if: steps.upstream.outputs.commit != steps.released.outputs.commit
+        run: echo "version=$(gh release list --repo "$GITHUB_REPOSITORY" --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')" >> "$GITHUB_OUTPUT"
+      - if: steps.upstream.outputs.timestamp != steps.released.outputs.version
         uses: actions/upload-artifact@v7
         with:
           name: source
@@ -46,7 +46,7 @@ jobs:
 
   docker:
     needs: check
-    if: needs.check.outputs.commit != needs.check.outputs.released
+    if: needs.check.outputs.timestamp != needs.check.outputs.released
     strategy:
       matrix:
         include:
@@ -115,7 +115,7 @@ jobs:
 
   native:
     needs: check
-    if: needs.check.outputs.commit != needs.check.outputs.released
+    if: needs.check.outputs.timestamp != needs.check.outputs.released
     strategy:
       matrix:
         include:
@@ -193,7 +193,7 @@ jobs:
           path: dist
       - name: Update Homebrew tap
         run: |
-          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$COMMIT"
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION"
           sha() { sha256sum "dist/$1" | cut -d' ' -f1; }
           mkdir -p Formula Casks
           cat > Formula/jump-vcs.rb <<EOF
@@ -251,7 +251,7 @@ jobs:
           fi
       - name: Publish release
         run: |
-          gh release create "$COMMIT" dist/* \
+          gh release create "$VERSION" dist/* \
             --target "$(git rev-parse HEAD)" \
             --latest \
             --notes "Built from https://codeberg.org/tsukinoko-kun/jump/commit/$COMMIT"
