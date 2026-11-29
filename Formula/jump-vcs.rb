@@ -1,22 +1,22 @@
 class JumpVcs < Formula
   desc "Centralized version control system"
   homepage "https://codeberg.org/tsukinoko-kun/jump"
-  version "20261128223745"
+  version "20261129022530"
 
   on_macos do
     depends_on arch: :arm64
-    url "https://github.com/tsukinoko-kun/jump-vcs/releases/download/20261128223745/jp-macos-arm64.tar.gz"
-    sha256 "7aecebd2d4fcfcfa86db622921e143d9bf7d8548aafe093070afcf1ed07df5ae"
+    url "https://github.com/tsukinoko-kun/jump-vcs/releases/download/20261129022530/jp-macos-arm64.tar.gz"
+    sha256 "05f73c43ec9b968ab881432ebdfe47278e0868c030ee05e26c79ce1e7717f97a"
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/tsukinoko-kun/jump-vcs/releases/download/20261128223745/jp-linux-arm64.tar.gz"
-      sha256 "c6760431f406300cb91bea5eecf8b94df71582aab4ff98daffce591b93fd911a"
+      url "https://github.com/tsukinoko-kun/jump-vcs/releases/download/20261129022530/jp-linux-arm64.tar.gz"
+      sha256 "d033a16233c93455aa6922e24971fdb6f65d3366233396df0673dd49720b6f80"
     end
     on_intel do
-      url "https://github.com/tsukinoko-kun/jump-vcs/releases/download/20261128223745/jp-linux-amd64.tar.gz"
-      sha256 "e16bf440d6c11cae026278fcf71d223ef49ea2d9499a783da8f8b6e572c5eb18"
+      url "https://github.com/tsukinoko-kun/jump-vcs/releases/download/20261129022530/jp-linux-amd64.tar.gz"
+      sha256 "256e38989c5c2bfcf4b5841a5c4382c9828b6462a79f932d225a513910a368c8"
     end
   end
 
