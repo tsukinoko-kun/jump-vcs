@@ -2,7 +2,7 @@
 
 Prebuilt binaries and the server image for [Jump](https://codeberg.org/tsukinoko-kun/jump), a centralized version control system. See the [Jump repository](https://codeberg.org/tsukinoko-kun/jump) for documentation and usage.
 
-Builds follow the latest commit on Jump's `main` branch. Each [release](https://github.com/tsukinoko-kun/jump-vcs/releases) is tagged with the commit it was built from.
+Builds follow Jump's latest version tag. Each [release](https://github.com/tsukinoko-kun/jump-vcs/releases) uses the same tag as the Jump version it was built from.
 
 ## Server
 
@@ -11,6 +11,8 @@ Builds follow the latest commit on Jump's `main` branch. Each [release](https://
 ```sh
 docker run -d -p 5867:5867 -v jump-data:/data ghcr.io/tsukinoko-kun/jump-vcs:latest
 ```
+
+Besides `latest`, every image is tagged with its major, minor and patch version, for example `v0`, `v0.1` and `v0.1.2`.
 
 | Env | Default | Description |
 | --- | --- | --- |

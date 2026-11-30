@@ -21,23 +21,36 @@ jobs:
       contents: read
     outputs:
       commit: ${{ steps.upstream.outputs.commit }}
-      timestamp: ${{ steps.upstream.outputs.timestamp }}
-      released: ${{ steps.released.outputs.version }}
+      version: ${{ steps.upstream.outputs.version }}
+      state: ${{ steps.released.outputs.state }}
     steps:
       - id: upstream
-        name: Fetch upstream main
+        name: Fetch latest upstream version
         run: |
+          tags=$(git ls-remote --tags --refs "$UPSTREAM" 'v*')
+          version=$(sed 's|^.*refs/tags/||' <<< "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          if [ -z "$version" ]; then
+            echo "::error::No vMAJOR.MINOR.PATCH tag found in $UPSTREAM"
+            exit 1
+          fi
           git init -q --object-format=sha256 src
-          git -C src fetch --depth 1 "$UPSTREAM" main
+          git -C src fetch --depth 1 "$UPSTREAM" "refs/tags/$version"
           git -C src archive --format=tar.gz --output "$PWD/source.tar.gz" FETCH_HEAD
-          echo "commit=$(git -C src rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
-          echo "timestamp=$(TZ=UTC git -C src log -1 --format=%cd --date=format-local:%Y%m%d%H%M%S FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git -C src rev-parse 'FETCH_HEAD^{commit}')" >> "$GITHUB_OUTPUT"
       - id: released
-        name: Find latest release
+        name: Check whether the version is already published
         env:
           GH_TOKEN: ${{ github.token }}
-        run: echo "version=$(gh release list --repo "$GITHUB_REPOSITORY" --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')" >> "$GITHUB_OUTPUT"
-      - if: steps.upstream.outputs.timestamp != steps.released.outputs.version
+          VERSION: ${{ steps.upstream.outputs.version }}
+        run: |
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name')
+          if grep -qxF "$VERSION" <<< "$tags"; then
+            echo "state=published" >> "$GITHUB_OUTPUT"
+          else
+            echo "state=new" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.released.outputs.state == 'new'
         uses: actions/upload-artifact@v7
         with:
           name: source
@@ -46,7 +59,7 @@ jobs:
 
   docker:
     needs: check
-    if: needs.check.outputs.timestamp != needs.check.outputs.released
+    if: needs.check.outputs.state == 'new'
     strategy:
       matrix:
         include:
@@ -96,7 +109,7 @@ jobs:
           path: digest
 
   image:
-    needs: docker
+    needs: [check, docker]
     runs-on: ubuntu-latest
     permissions:
       packages: write
@@ -111,11 +124,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - uses: docker/setup-buildx-action@v4
-      - run: docker buildx imagetools create --tag "$IMAGE:latest" $(sed "s|^|$IMAGE@|" digests/*/digest)
+      - name: Publish multi-arch image
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          docker buildx imagetools create \
+            --tag "$IMAGE:latest" \
+            --tag "$IMAGE:${VERSION%%.*}" \
+            --tag "$IMAGE:${VERSION%.*}" \
+            --tag "$IMAGE:$VERSION" \
+            $(sed "s|^|$IMAGE@|" digests/*/digest)
 
   native:
     needs: check
-    if: needs.check.outputs.timestamp != needs.check.outputs.released
+    if: needs.check.outputs.state == 'new'
     strategy:
       matrix:
         include:
@@ -182,7 +204,7 @@ jobs:
       contents: write
     env:
       COMMIT: ${{ needs.check.outputs.commit }}
-      VERSION: ${{ needs.check.outputs.timestamp }}
+      VERSION: ${{ needs.check.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
@@ -200,7 +222,8 @@ jobs:
           class JumpVcs < Formula
             desc "Centralized version control system"
             homepage "https://codeberg.org/tsukinoko-kun/jump"
-            version "$VERSION"
+            version "${VERSION#v}"
+            version_scheme 1
 
             on_macos do
               depends_on arch: :arm64
@@ -226,7 +249,7 @@ jobs:
           EOF
           cat > Casks/jump-vcs-gui.rb <<EOF
           cask "jump-vcs-gui" do
-            version "$VERSION"
+            version "${VERSION#v}"
             sha256 "$(sha Jump-macos-arm64.dmg)"
 
             url "$base/Jump-macos-arm64.dmg"
@@ -246,7 +269,7 @@ jobs:
           git add Formula Casks
           if ! git diff --cached --quiet; then
             git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -m "Update Homebrew tap to $COMMIT"
+              commit -m "Update Homebrew tap to $VERSION"
             git push
           fi
       - name: Publish release
