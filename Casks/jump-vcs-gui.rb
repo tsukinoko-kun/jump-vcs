@@ -5,7 +5,7 @@ cask "jump-vcs-gui" do
   url "https://github.com/tsukinoko-kun/jump-vcs/releases/download/v0.2.1/Jump-macos-arm64.dmg"
   name "Jump"
   desc "Desktop client for the Jump version control system"
-  homepage "https://codeberg.org/tsukinoko-kun/jump"
+  homepage "https://jump.frankmayer.dev/r/jump_vcs"
 
   depends_on arch: :arm64
 

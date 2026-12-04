@@ -1,8 +1,8 @@
 # Jump VCS builds
 
-Prebuilt binaries and the server image for [Jump](https://codeberg.org/tsukinoko-kun/jump), a centralized version control system. See the [Jump repository](https://codeberg.org/tsukinoko-kun/jump) for documentation and usage.
+Prebuilt binaries and the server image for [Jump](https://jump.frankmayer.dev/r/jump_vcs), a centralized version control system. See the [Jump documentation](https://jump.frankmayer.dev/docs) for usage.
 
-Builds follow Jump's latest version tag. Each [release](https://github.com/tsukinoko-kun/jump-vcs/releases) uses the same tag as the Jump version it was built from.
+Builds follow Jump's latest frozen version bookmark. Each [release](https://github.com/tsukinoko-kun/jump-vcs/releases) uses the same tag as the Jump version it was built from.
 
 ## Server
 
@@ -71,4 +71,4 @@ curl -L https://github.com/tsukinoko-kun/jump-vcs/releases/latest/download/jp-li
 
 Replace `amd64` with `arm64` on ARM.
 
-The desktop app is not distributed for Linux. Build it on the system that will run it, following [Jump's packaging instructions](https://codeberg.org/tsukinoko-kun/jump#packaging).
+The desktop app is not distributed for Linux. Build it on the system that will run it, following [Jump's packaging instructions](https://jump.frankmayer.dev/docs/desktop#packaging-installers).

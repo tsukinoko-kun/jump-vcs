@@ -11,7 +11,8 @@ concurrency:
 permissions: {}
 
 env:
-  UPSTREAM: https://codeberg.org/tsukinoko-kun/jump.git
+  UPSTREAM_WEB: https://jump.frankmayer.dev/r/jump_vcs
+  UPSTREAM_API: https://jump.frankmayer.dev/api/v1/repositories/jump_vcs
   IMAGE: ghcr.io/tsukinoko-kun/jump-vcs
 
 jobs:
@@ -20,24 +21,26 @@ jobs:
     permissions:
       contents: read
     outputs:
-      commit: ${{ steps.upstream.outputs.commit }}
+      revision: ${{ steps.upstream.outputs.revision }}
       version: ${{ steps.upstream.outputs.version }}
       state: ${{ steps.released.outputs.state }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - id: upstream
         name: Fetch latest upstream version
         run: |
-          tags=$(git ls-remote --tags --refs "$UPSTREAM" 'v*')
-          version=$(sed 's|^.*refs/tags/||' <<< "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          bookmarks=$(curl -fsS "$UPSTREAM_API/bookmarks")
+          version=$(jq -r '.bookmarks[] | select(.state == "frozen" and (.id | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))) | .id' <<< "$bookmarks" | sort -V | tail -n1)
           if [ -z "$version" ]; then
-            echo "::error::No vMAJOR.MINOR.PATCH tag found in $UPSTREAM"
+            echo "::error::No frozen vMAJOR.MINOR.PATCH bookmark found in $UPSTREAM_API/bookmarks"
             exit 1
           fi
-          git init -q --object-format=sha256 src
-          git -C src fetch --depth 1 "$UPSTREAM" "refs/tags/$version"
-          git -C src archive --format=tar.gz --output "$PWD/source.tar.gz" FETCH_HEAD
+          revision=$(jq -r --arg version "$version" '.bookmarks[] | select(.id == $version) | .revision' <<< "$bookmarks")
+          curl -fsS "$UPSTREAM_API/revisions/$revision/archive.tar.zst" | zstd -d | gzip > source.tar.gz
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "commit=$(git -C src rev-parse 'FETCH_HEAD^{commit}')" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - id: released
         name: Check whether the version is already published
         env:
@@ -88,7 +91,7 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ needs.check.outputs.commit }}
+            org.opencontainers.image.revision=${{ needs.check.outputs.revision }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
       - name: Extract jp from the image
         env:
@@ -205,7 +208,7 @@ jobs:
     permissions:
       contents: write
     env:
-      COMMIT: ${{ needs.check.outputs.commit }}
+      REVISION: ${{ needs.check.outputs.revision }}
       VERSION: ${{ needs.check.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -223,7 +226,7 @@ jobs:
           cat > Formula/jump-vcs.rb <<EOF
           class JumpVcs < Formula
             desc "Centralized version control system"
-            homepage "https://codeberg.org/tsukinoko-kun/jump"
+            homepage "https://jump.frankmayer.dev/r/jump_vcs"
             version "${VERSION#v}"
             version_scheme 1
 
@@ -257,7 +260,7 @@ jobs:
             url "$base/Jump-macos-arm64.dmg"
             name "Jump"
             desc "Desktop client for the Jump version control system"
-            homepage "https://codeberg.org/tsukinoko-kun/jump"
+            homepage "https://jump.frankmayer.dev/r/jump_vcs"
 
             depends_on arch: :arm64
 
@@ -279,4 +282,4 @@ jobs:
           gh release create "$VERSION" dist/* \
             --target "$(git rev-parse HEAD)" \
             --latest \
-            --notes "Built from https://codeberg.org/tsukinoko-kun/jump/commit/$COMMIT"
+            --notes "Built from $UPSTREAM_WEB/$REVISION"

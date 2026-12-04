@@ -1,6 +1,6 @@
 class JumpVcs < Formula
   desc "Centralized version control system"
-  homepage "https://codeberg.org/tsukinoko-kun/jump"
+  homepage "https://jump.frankmayer.dev/r/jump_vcs"
   version "0.2.1"
   version_scheme 1
 
