@@ -150,6 +150,8 @@ jobs:
             installer-pattern: '-setup\.exe$'
             installer-asset: Jump-windows-amd64-setup.exe
     runs-on: ${{ matrix.runner }}
+    env:
+      CFLAGS_x86_64_pc_windows_msvc: /std:c11
     defaults:
       run:
         shell: bash
