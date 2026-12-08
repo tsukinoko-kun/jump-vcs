@@ -1,8 +1,8 @@
 cask "jump-vcs-gui" do
-  version "0.5.0"
-  sha256 "386f0c7672652e91900f7932bfcd7bf8a57bc3f46ef0b33f7dee5c41c1ff1497"
+  version "0.6.0"
+  sha256 "20c2ae70d251dde6769d953f1985158f2d09ee4b6b6846aa0fe18b1b040c542d"
 
-  url "https://github.com/tsukinoko-kun/jump-vcs/releases/download/v0.5.0/Jump-macos-arm64.dmg"
+  url "https://github.com/tsukinoko-kun/jump-vcs/releases/download/v0.6.0/Jump-macos-arm64.dmg"
   name "Jump"
   desc "Desktop client for the Jump version control system"
   homepage "https://jump.frankmayer.dev/r/jump_vcs"
